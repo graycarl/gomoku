@@ -1,6 +1,6 @@
 # 练习写一个五子棋 AI
 
-用 Python + Tkinter 实现的五子棋，AI 使用极大极小搜索 + alpha-beta 剪枝。
+用 Python + Tkinter 实现的五子棋。AI 默认搜索 5 手，使用位棋盘、Negamax（极大极小搜索的一种写法）和 alpha-beta 剪枝。普通局面限制候选宽度，遇到唯一必挡点则延伸搜索。
 
 ## 环境要求
 
@@ -30,7 +30,8 @@ uv run mypy           # 类型检查（strict）
 ## 项目结构
 
 - `gomoku/board.py`：不可变棋盘与落子规则
-- `gomoku/score.py`：局面评估与极大极小搜索
+- `gomoku/score.py`：胜负判定与传统棋形评估
+- `gomoku/search.py`：位棋盘评估、战术判断与 AI 搜索
 - `gomoku/app.py`：应用控制器，串联 UI 事件、棋盘状态与后台 AI 计算
 - `gomoku/ui.py`：Tkinter 界面
 - `gomoku/tcl.py`：修正虚拟环境中 Tcl/Tk 库的查找路径

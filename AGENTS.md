@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project Overview
 
-This is a Gomoku (Five-in-a-Row) game implementation in Python with a Tkinter GUI and AI opponent. The project uses minimax search with alpha-beta pruning for the AI strategy.
+This is a Gomoku (Five-in-a-Row) game implementation in Python with a Tkinter GUI and an AI opponent. The default 15×15 game uses a bundled self-play policy; other sizes and `--engine search` use alpha-beta-pruned negamax.
 
 The project is managed by [uv](https://docs.astral.sh/uv/) and targets **Python 3.13** (pinned in `.python-version`, declared in `pyproject.toml`).
 
@@ -13,8 +13,9 @@ The project is managed by [uv](https://docs.astral.sh/uv/) and targets **Python 
 ```bash
 uv sync                # create .venv and install project + dev dependencies
 
-uv run gomoku          # run with the default 15x15 board
-uv run gomoku 7        # run with a custom board size (e.g. 7x7)
+uv run gomoku                  # run the bundled policy on the default 15x15 board
+uv run gomoku --engine search  # use the baseline search on 15x15
+uv run gomoku 7                # search on a custom board size (e.g. 7x7)
 uv run gomoku -p       # enable cProfile output under /tmp/gomoku/
 
 uv run python -m gomoku  # equivalent module entry point
@@ -39,6 +40,8 @@ The codebase is organized into several modules:
 - **`board.py`**: Immutable game board representation with pieces and game logic
 - **`score.py`**: Win detection and classic line-pattern evaluation
 - **`search.py`**: Bitboard-based negamax search and tactical evaluation
+- **`model.py` / `policy15.npz`**: NumPy policy/value inference and bundled 15×15 weights
+- **`training/`**: Local self-play, optional PyTorch training, and paired evaluation (see `README.md`)
 - **`ui.py`**: Tkinter-based GUI with board rendering and event handling
 - **`tcl.py`**: Runtime workaround that points `TCL_LIBRARY`/`TK_LIBRARY` at the interpreter's bundled Tcl/Tk
 - **`__main__.py`**: Entry point with argument parsing and the `main()` function
@@ -46,16 +49,17 @@ The codebase is organized into several modules:
 ### Key Design Patterns
 
 - **Immutable Data Structures**: `Board` and `Piece` are frozen dataclasses, creating new instances for state changes
-- **Threaded AI Computation**: AI thinking runs in a single-worker `ThreadPoolExecutor` to keep the UI responsive
+- **Threaded AI Computation**: AI moves run in a single-worker `ThreadPoolExecutor` to keep the UI responsive
 - **Event-Driven Architecture**: UI events (`BoardClick`, `Tick`) are handled through a single callback (`App.on_event`)
 - **Functional Evaluation**: Board evaluation uses `functools.lru_cache` for line-pattern scoring
 
 ### AI Implementation
 
+- **Model Inference**: `ModelEngine` runs one policy forward pass and takes the highest-scoring empty cell; training-time tactics are not used for inference
 - **Negamax Search**: Implemented in `MMSearch` with alpha-beta pruning and a configurable depth (default: five plies)
 - **Forcing Moves**: Check immediate wins and double threats before expanding normal branches; extend the search for a unique mandatory block
 - **Candidate Pruning**: Rank empty squares within radius 2 of a stone by their bitboard evaluation and search only the top candidates per layer
-- **Threading**: `App.think()` submits the search to the worker thread; the UI polls the returned `Future`
+- **Threading**: `App.think()` submits move selection to the worker thread; the UI polls the returned `Future`
 
 ## Development Notes
 

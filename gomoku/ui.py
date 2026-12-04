@@ -147,9 +147,12 @@ class GUI:
         self.logarea.insert("end", message + "\n")
         self.logarea.see("end")
 
-    def show_winner_dialog(self, winner_color: str) -> None:
-        winner_name = "黑棋" if winner_color == "b" else "白棋"
-        messagebox.showinfo("游戏结束", f"游戏结束！{winner_name}获胜！")
+    def show_winner_dialog(self, winner_color: str | None) -> None:
+        if winner_color is None:
+            messagebox.showinfo("游戏结束", "游戏结束！平局。")
+        else:
+            winner_name = "黑棋" if winner_color == "b" else "白棋"
+            messagebox.showinfo("游戏结束", f"游戏结束！{winner_name}获胜！")
 
     def mainloop(self) -> None:
         self.root.mainloop()

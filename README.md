@@ -1,6 +1,6 @@
 # 练习写一个五子棋 AI
 
-用 Python + Tkinter 实现的五子棋。AI 默认搜索 5 手，使用位棋盘、Negamax（极大极小搜索的一种写法）和 alpha-beta 剪枝。普通局面限制候选宽度，遇到唯一必挡点则延伸搜索。
+用 Python + Tkinter 实现的自由五子棋（五连或长连获胜，无禁手）。默认 15×15 的 AI 使用随包附带的自对弈模型：一次前向计算，屏蔽已占据的格子，再按策略分数选点，不运行棋树搜索。其他尺寸继续用原来的 5 层位棋盘 Negamax 引擎。
 
 ## 环境要求
 
@@ -10,13 +10,33 @@
 ## 快速开始
 
 ```bash
-uv sync           # 创建 .venv，安装项目与开发依赖
-uv run gomoku     # 15x15 棋盘
-uv run gomoku 7   # 7x7 棋盘
-uv run gomoku -p  # 开启性能分析，结果写入 /tmp/gomoku/
+uv sync                         # 创建 .venv，安装项目与开发依赖
+uv run gomoku                   # 15×15，使用训练好的随包模型
+uv run gomoku --engine search   # 15×15，使用原搜索引擎
+uv run gomoku 7                 # 7×7，自动使用搜索引擎
+uv run gomoku --model path.npz  # 15×15，测试自训权重
+uv run gomoku -p                # 开启性能分析，结果写入 /tmp/gomoku/
 ```
 
 等价入口：`uv run python -m gomoku`。
+
+## 自对弈训练
+
+运行游戏只需要 NumPy；只有训练需要额外安装 PyTorch（`train` 依赖组）。训练从浅层搜索引擎的自对弈开始，再用冻结的上一轮模型生成新棋局；训练时用策略候选、子局面价值及浅层战术改善目标，并用实际终局胜负训练价值头。GUI 不使用训练时的战术筛选和前瞻。
+
+```bash
+# 本机交付权重的训练参数。--out 必须是新目录。
+uv run --group train python -m training.train --out .pi/self-play/reproduce \
+  --seconds 1800 --seed 43 --workers 6 --threads 6 --bootstrap-games 2400 \
+  --teacher-depth 3 --rounds 4 --games 1600 --epochs 6 --batch 128
+uv run gomoku --model .pi/self-play/reproduce/round-04.npz
+
+# 双方用同一批开局各执黑白一次；按需把 --depth 5 换成 --opponent <另一权重>。
+uv run python -m training.evaluate gomoku/policy15.npz --depth 5 \
+  --seed 91546 --pairs 40 --tactical-games 300
+```
+
+训练每轮导出一个可直接运行的 `round-XX.npz` 和 `training.jsonl`。`--seconds` 是墙钟预算（最大 21600 秒），在时间不足时保留已导出的权重。macOS 若可能自动休眠，可在训练命令前加 `caffeinate -i`。随包权重的训练记录、独立评测和限制见[模型报告](training/MODEL.md)。
 
 ## 开发命令
 
@@ -32,6 +52,8 @@ uv run mypy           # 类型检查（strict）
 - `gomoku/board.py`：不可变棋盘与落子规则
 - `gomoku/score.py`：胜负判定与传统棋形评估
 - `gomoku/search.py`：位棋盘评估、战术判断与 AI 搜索
+- `gomoku/model.py` / `gomoku/policy15.npz`：神经网络推理和随包训练权重
+- `training/`：自对弈生成、PyTorch 训练、独立评测
 - `gomoku/app.py`：应用控制器，串联 UI 事件、棋盘状态与后台 AI 计算
 - `gomoku/ui.py`：Tkinter 界面
 - `gomoku/tcl.py`：修正虚拟环境中 Tcl/Tk 库的查找路径
@@ -41,4 +63,4 @@ uv run mypy           # 类型检查（strict）
 ## TODO
 
 - [ ] 界面优化
-- [ ] 修复 AI
+- [ ] 提升模型的多手攻防能力

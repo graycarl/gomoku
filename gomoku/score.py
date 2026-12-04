@@ -1,13 +1,12 @@
-"""Board evaluation and minimax search with alpha-beta pruning."""
+"""Board evaluation and win detection."""
 
 from __future__ import annotations
 
-import datetime
 import functools
-import time
 from typing import final
 
 from .board import DIRECTIONS, Board, Color, Piece, Position, other
+from .search import MMSearch as MMSearch
 
 # Patterns are read along a line window centered on a stone of the evaluated
 # color: 1 = our stone, 0 = empty, -1 = opponent stone.
@@ -117,93 +116,6 @@ class Evaluator:
             for dx, dy in DIRECTIONS:
                 total += pattern_match_score(_line_window(stones, x, y, dx, dy, color))
         return total
-
-
-@final
-class MMSearch:
-    """Minimax search with alpha-beta pruning and move ordering."""
-
-    def __init__(self, color: Color, max_depth: int) -> None:
-        self.color = color
-        self.max_depth = max_depth
-        self.evaluate = Evaluator(color)
-
-    @property
-    def iter_times(self) -> int:
-        """Number of positions evaluated by the most recent search."""
-        return self.evaluate.count
-
-    def __call__(self, board: Board) -> tuple[Board, datetime.timedelta]:
-        start = time.perf_counter()
-        self.evaluate.count = 0
-        _, best = self.best_next(board, depth=1)
-        elapsed = datetime.timedelta(seconds=time.perf_counter() - start)
-        print(f"Evaluate {self.evaluate.count} times, using {elapsed}")
-        return best, elapsed
-
-    def _is_critical_position(self, board: Board, test_board: Board) -> bool:
-        """Whether a move creates or blocks a major threat."""
-        score = self.evaluate(test_board)
-        if abs(score) > 8_000:
-            return True
-        return abs(score - self.evaluate(board)) > 5_000
-
-    def _sort_boards_by_priority(
-        self, boards: list[Board], base_board: Board, *, is_maximizing: bool
-    ) -> list[Board]:
-        critical: list[Board] = []
-        normal: list[Board] = []
-        for candidate in boards:
-            target = (
-                critical
-                if self._is_critical_position(base_board, candidate)
-                else normal
-            )
-            target.append(candidate)
-
-        # Critical moves are searched first; the rest are ordered by raw score.
-        critical.sort(key=self.evaluate, reverse=is_maximizing)
-        normal.sort(key=self.evaluate, reverse=is_maximizing)
-        return critical + normal
-
-    def best_next(
-        self,
-        board: Board,
-        depth: int,
-        parent_alpha: int | None = None,
-        parent_beta: int | None = None,
-    ) -> tuple[int, Board]:
-        subs: list[tuple[int, Board]] = []
-        is_maximizing = depth % 2 == 1
-        alpha: int | None = None
-        beta: int | None = None
-
-        sub_boards = list(board.next_boards())
-        if depth != self.max_depth and len(sub_boards) > 1:
-            sub_boards = self._sort_boards_by_priority(
-                sub_boards, board, is_maximizing=is_maximizing
-            )
-
-        for candidate in sub_boards:
-            if depth == self.max_depth:
-                score = self.evaluate(candidate)
-            else:
-                score, _ = self.best_next(candidate, depth + 1, alpha, beta)
-            subs.append((score, candidate))
-
-            if is_maximizing:
-                alpha = score if alpha is None else max(alpha, score)
-                if parent_beta is not None and alpha >= parent_beta:
-                    break
-            else:
-                beta = score if beta is None else min(beta, score)
-                if parent_alpha is not None and beta <= parent_alpha:
-                    break
-
-        if not subs:
-            return 0, board
-        select = max if is_maximizing else min
-        return select(subs, key=lambda sb: sb[0])
 
 
 def winner(board: Board) -> Color | None:

@@ -37,7 +37,8 @@ The codebase is organized into several modules:
 
 - **`app.py`**: Main application controller that coordinates UI events, game state, and AI computation
 - **`board.py`**: Immutable game board representation with pieces and game logic
-- **`score.py`**: AI evaluation system including minimax search with alpha-beta pruning
+- **`score.py`**: Win detection and classic line-pattern evaluation
+- **`search.py`**: Bitboard-based negamax search and tactical evaluation
 - **`ui.py`**: Tkinter-based GUI with board rendering and event handling
 - **`tcl.py`**: Runtime workaround that points `TCL_LIBRARY`/`TK_LIBRARY` at the interpreter's bundled Tcl/Tk
 - **`__main__.py`**: Entry point with argument parsing and the `main()` function
@@ -51,16 +52,15 @@ The codebase is organized into several modules:
 
 ### AI Implementation
 
-- **Minimax Search**: Implemented in `MMSearch` class with configurable depth
-- **Alpha-Beta Pruning**: Optimized search with early termination
-- **Move Ordering**: Candidate moves are split into "critical" threats and the rest, each sorted by evaluation
-- **Candidate Pruning**: `Board.next_boards()` only expands positions within radius 2 of an existing stone
+- **Negamax Search**: Implemented in `MMSearch` with alpha-beta pruning and a configurable depth (default: five plies)
+- **Forcing Moves**: Check immediate wins and double threats before expanding normal branches; extend the search for a unique mandatory block
+- **Candidate Pruning**: Rank empty squares within radius 2 of a stone by their bitboard evaluation and search only the top candidates per layer
 - **Threading**: `App.think()` submits the search to the worker thread; the UI polls the returned `Future`
 
 ## Development Notes
 
 - The AI uses a heuristic evaluation function that scores piece patterns in all four directions
-- Board positions are shuffled during search to add variety to AI play
+- Bitboard search breaks equal scores deterministically
 - Profiling (`--profile`) runs inside the worker thread and dumps to `/tmp/gomoku/profile.<step>.prf`
 - The game alternates between black (`'b'`) and white (`'w'`) pieces, with black going first; the app opens with a black stone at the board center, so the human plays white
 - Tkinter must not be imported/instantiated at module scope: `configure_tcl_environment()` in `tcl.py` has to run before `tkinter.Tk()` is created

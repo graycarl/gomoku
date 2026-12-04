@@ -12,7 +12,8 @@ from typing import final
 
 from . import ui
 from .board import Board
-from .score import MMSearch, winner
+from .score import winner
+from .search import MMSearch
 
 PROFILE_DIR = pathlib.Path("/tmp/gomoku")
 
@@ -41,7 +42,7 @@ class App:
         """Reset the board, place the opening stone and redraw the UI."""
         self.current = Board(size=(boardsize, boardsize))
         x, y = self.current.size[0] // 2, self.current.size[1] // 2
-        self.mmsearch = MMSearch("b", 3)
+        self.mmsearch = MMSearch("b")
         self.current = self.current.add(x, y)
         self.game_ended = False
         self.ui.init_board(self.current)

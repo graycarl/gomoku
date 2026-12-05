@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project Overview
 
-This is a Gomoku (Five-in-a-Row) game implementation in Python with a Tkinter GUI and an AI opponent. The default 15×15 game uses a bundled self-play policy; other sizes and `--engine search` use alpha-beta-pruned negamax.
+This is a Gomoku (Five-in-a-Row) game implementation in Python with a Tkinter GUI and an AI opponent. The game window is fixed at 15×15. The AI defaults to a bundled self-play policy; `--engine search` starts with alpha-beta-pruned negamax. The underlying board and search still support other sizes.
 
 The project is managed by [uv](https://docs.astral.sh/uv/) and targets **Python 3.13** (pinned in `.python-version`, declared in `pyproject.toml`).
 
@@ -13,10 +13,9 @@ The project is managed by [uv](https://docs.astral.sh/uv/) and targets **Python 
 ```bash
 uv sync                # create .venv and install project + dev dependencies
 
-uv run gomoku                  # run the bundled policy on the default 15x15 board
-uv run gomoku --engine search  # use the baseline search on 15x15
-uv run gomoku 7                # search on a custom board size (e.g. 7x7)
-uv run gomoku -p       # enable cProfile output under /tmp/gomoku/
+uv run gomoku                  # start with the bundled policy
+uv run gomoku --engine search  # start with the baseline search
+uv run gomoku -p               # enable cProfile output under /tmp/gomoku/
 
 uv run python -m gomoku  # equivalent module entry point
 ```
@@ -50,7 +49,7 @@ The codebase is organized into several modules:
 
 - **Immutable Data Structures**: `Board` and `Piece` are frozen dataclasses, creating new instances for state changes
 - **Threaded AI Computation**: AI moves run in a single-worker `ThreadPoolExecutor` to keep the UI responsive
-- **Event-Driven Architecture**: UI events (`BoardClick`, `Tick`) are handled through a single callback (`App.on_event`)
+- **Event-Driven Architecture**: UI events are handled through a single callback (`App.on_event`). The control panel shows turn status and offers restart, undo, and engine selection between AI turns.
 - **Functional Evaluation**: Board evaluation uses `functools.lru_cache` for line-pattern scoring
 
 ### AI Implementation

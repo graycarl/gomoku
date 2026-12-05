@@ -30,7 +30,7 @@ def build_engine(
         return ModelEngine(PolicyModel.load(model_path))
     if kind == "model" or model_path is not None:
         raise ValueError(f"The model is only available for {SIZE}x{SIZE} boards.")
-    return MMSearch("b")
+    return MMSearch("w")
 
 
 @final
@@ -64,17 +64,15 @@ class App:
             self.thinking_executor.shutdown(wait=False, cancel_futures=True)
 
     def init_game(self, boardsize: int) -> None:
-        """Reset the board, place the opening stone and redraw the UI."""
+        """Draw an empty board and wait for the player's opening move."""
         self.current = Board(size=(boardsize, boardsize))
-        x, y = self.current.size[0] // 2, self.current.size[1] // 2
         if boardsize != self.board_size:
             self.engine = build_engine(boardsize, self.engine_kind, self.model_path)
             self.board_size = boardsize
-        self.current = self.current.add(x, y)
         self.game_ended = False
         self.ui.init_board(self.current)
         label = "model" if isinstance(self.engine, ModelEngine) else "search"
-        self.ui.log_message(f"Init game done. AI: {label}.")
+        self.ui.log_message(f"玩家执黑先手，AI 执白（{label}）。")
 
     @contextlib.contextmanager
     def maybe_profile(self, step: int) -> Iterator[None]:

@@ -8,14 +8,29 @@ import datetime
 import pathlib
 from collections.abc import Iterator
 from concurrent import futures
-from typing import final
+from typing import Literal, final
 
 from . import ui
 from .board import Board
+from .model import SIZE, ModelEngine, PolicyModel
 from .score import winner
 from .search import MMSearch
 
 PROFILE_DIR = pathlib.Path("/tmp/gomoku")
+
+type EngineKind = Literal["auto", "model", "search"]
+
+
+def build_engine(
+    size: int, kind: EngineKind = "auto", model_path: pathlib.Path | None = None
+) -> ModelEngine | MMSearch:
+    if model_path is not None and kind == "search":
+        raise ValueError("A model path cannot be used with the search engine.")
+    if size == SIZE and kind != "search":
+        return ModelEngine(PolicyModel.load(model_path))
+    if kind == "model" or model_path is not None:
+        raise ValueError(f"The model is only available for {SIZE}x{SIZE} boards.")
+    return MMSearch("b")
 
 
 @final
@@ -23,13 +38,23 @@ class App:
     """Coordinates user events, the immutable board state and AI thinking."""
 
     def __init__(
-        self, canvassize: int = 600, boardsize: int = 7, profile: bool = False
+        self,
+        canvassize: int = 600,
+        boardsize: int = 7,
+        profile: bool = False,
+        *,
+        engine: EngineKind = "auto",
+        model_path: pathlib.Path | None = None,
     ) -> None:
         self.profile = profile
+        self.engine_kind = engine
+        self.model_path = model_path
+        self.engine = build_engine(boardsize, engine, model_path)
         self.ui = ui.GUI(canvassize, self.on_event)
         self.thinking: futures.Future[tuple[Board, datetime.timedelta]] | None = None
         self.thinking_executor = futures.ThreadPoolExecutor(max_workers=1)
         self.game_ended = False
+        self.board_size = boardsize
         self.init_game(boardsize)
 
     def run(self) -> None:
@@ -42,11 +67,14 @@ class App:
         """Reset the board, place the opening stone and redraw the UI."""
         self.current = Board(size=(boardsize, boardsize))
         x, y = self.current.size[0] // 2, self.current.size[1] // 2
-        self.mmsearch = MMSearch("b")
+        if boardsize != self.board_size:
+            self.engine = build_engine(boardsize, self.engine_kind, self.model_path)
+            self.board_size = boardsize
         self.current = self.current.add(x, y)
         self.game_ended = False
         self.ui.init_board(self.current)
-        self.ui.log_message("Init game done.")
+        label = "model" if isinstance(self.engine, ModelEngine) else "search"
+        self.ui.log_message(f"Init game done. AI: {label}.")
 
     @contextlib.contextmanager
     def maybe_profile(self, step: int) -> Iterator[None]:
@@ -69,7 +97,9 @@ class App:
     def check_game_end(self) -> bool:
         """Show the winner dialog if the game has ended."""
         game_winner = winner(self.current)
-        if game_winner is None:
+        if game_winner is None and self.current.step < (
+            self.current.size[0] * self.current.size[1]
+        ):
             return False
         self.game_ended = True
         self.ui.show_winner_dialog(game_winner)
@@ -77,14 +107,14 @@ class App:
 
     def think(self) -> None:
         assert self.thinking is None
-        self.thinking = self.thinking_executor.submit(self.search)
+        self.thinking = self.thinking_executor.submit(self.choose_move)
         self.ui.log_message("Thinking...")
 
-    def search(self) -> tuple[Board, datetime.timedelta]:
-        """Run the AI search; this executes inside the worker thread."""
+    def choose_move(self) -> tuple[Board, datetime.timedelta]:
+        """Run the selected AI engine in the worker thread."""
         board = self.current
         with self.maybe_profile(board.step):
-            return self.mmsearch(board)
+            return self.engine(board)
 
     def on_event(self, event: ui.UIEvent) -> None:
         if isinstance(event, ui.BoardClick):
@@ -113,15 +143,14 @@ class App:
             return
 
         if not self.thinking.done():
-            self.ui.log_message(f"Thinking ... {self.mmsearch.iter_times}", amend=True)
+            if isinstance(self.engine, MMSearch):
+                count = self.engine.iter_times
+                self.ui.log_message(f"Thinking ... {count} nodes", amend=True)
             return
 
         self.current, elapsed = self.thinking.result()
         self.thinking = None
-        count = self.mmsearch.iter_times
-        self.ui.log_message(
-            f"Thinking ... {count} Using {elapsed.total_seconds():.2f}s", amend=True
-        )
+        self.ui.log_message(f"AI moved in {elapsed.total_seconds():.3f}s", amend=True)
         piece = self.current.last_piece
         self.ui.render_piece(piece)
         self.ui.log_message(f"AI put on {piece}")

@@ -66,7 +66,7 @@ The codebase is organized into several modules:
 - The AI uses a heuristic evaluation function that scores piece patterns in all four directions
 - Bitboard search breaks equal scores deterministically
 - Profiling (`--profile`) runs inside the worker thread and dumps to `/tmp/gomoku/profile.<step>.prf`
-- The game alternates between black (`'b'`) and white (`'w'`) pieces, with black going first; the app opens with a black stone at the board center, so the human plays white
+- The game starts on an empty board. The human plays black (`'b'`) and moves first at any intersection; the AI plays white (`'w'`), and turns alternate.
 - Tkinter must not be imported/instantiated at module scope: `configure_tcl_environment()` in `tcl.py` has to run before `tkinter.Tk()` is created
 
 ## Code Conventions

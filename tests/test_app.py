@@ -65,6 +65,7 @@ def test_player_opens_and_ai_answers(
         )
         gui.init_board.assert_called_once_with(app.current)
         gui.render_piece.assert_not_called()
+        gui.animate_ai_move.assert_not_called()
 
         opening = Piece("b", 0, 0)
         app.on_event(ui.BoardClick(*opening.pos))
@@ -83,8 +84,8 @@ def test_player_opens_and_ai_answers(
         assert app.current.contains(*reply.pos)
         assert app.current.next_color == "b"
         assert app.thinking is None
-        assert gui.render_piece.call_count == 2
-        gui.render_piece.assert_called_with(reply)
+        gui.render_piece.assert_called_once_with(opening)
+        gui.animate_ai_move.assert_called_once_with(reply, on_complete=None)
         gui.update_controls.assert_called_with(
             "轮到你（黑棋）", choice, busy=False, can_undo=True
         )
@@ -198,10 +199,55 @@ def test_controls_stay_locked_until_ui_applies_ai_move(
         )
 
     app.on_event(ui.Tick())
-    assert app.current == opening.add(1, 0)
+    reply = opening.add(1, 0)
+    assert app.current == reply
     gui.update_controls.assert_called_with(
         "轮到你（黑棋）", "model", busy=False, can_undo=True
     )
+
+    # The player can move without waiting for the AI animation to complete.
+    app.on_event(ui.BoardClick(0, 1))
+    assert app.current == reply.add(0, 1)
+    gui.render_piece.assert_called_with(app.current.last_piece)
+
+
+def test_ai_win_locks_board_before_animation_announces_winner(
+    app: App, gui: Mock
+) -> None:
+    terminal = winning_board("w")
+    app.current = Board(terminal.size, terminal.pieces[:-1], step=terminal.step - 1)
+    pending: Future[tuple[Board, timedelta]] = Future()
+    pending.set_result((terminal, timedelta()))
+    app.thinking = pending
+
+    app.on_event(ui.Tick())
+
+    assert app.game_ended
+    assert app.current == terminal
+    assert gui.animate_ai_move.call_args.args == (terminal.last_piece,)
+    gui.show_winner_dialog.assert_not_called()
+    gui.update_controls.assert_called_with(
+        "对局结束", "model", busy=False, can_undo=True
+    )
+    app.on_event(ui.BoardClick(14, 14))
+    assert app.current == terminal
+    gui.render_piece.assert_not_called()
+
+    gui.animate_ai_move.call_args.kwargs["on_complete"]()
+    gui.show_winner_dialog.assert_called_once_with("w")
+
+
+def test_player_win_is_announced_immediately(app: App, gui: Mock) -> None:
+    terminal = winning_board("b")
+    app.current = Board(terminal.size, terminal.pieces[:-1], step=terminal.step - 1)
+
+    app.on_event(ui.BoardClick(*terminal.last_piece.pos))
+
+    assert app.game_ended
+    assert app.thinking is None
+    gui.render_piece.assert_called_once_with(terminal.last_piece)
+    gui.animate_ai_move.assert_not_called()
+    gui.show_winner_dialog.assert_called_once_with("b")
 
 
 def test_switch_engine_preserves_board_and_uses_choice_on_next_turn(

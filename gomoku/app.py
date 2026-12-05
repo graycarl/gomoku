@@ -8,10 +8,11 @@ import datetime
 import pathlib
 from collections.abc import Iterator
 from concurrent import futures
+from functools import partial
 from typing import Literal, final
 
 from . import ui
-from .board import Board
+from .board import Board, Color
 from .model import SIZE, ModelEngine, PolicyModel
 from .score import winner
 from .search import MMSearch
@@ -130,14 +131,17 @@ class App:
             profiler.dump_stats(path)
             print(f"Profile: {path}")
 
-    def check_game_end(self) -> bool:
-        """Show the winner dialog if the game has ended."""
+    def _update_game_end(self) -> Color | None:
         game_winner = winner(self.current)
-        if game_winner is None and self.current.step < (
-            self.current.size[0] * self.current.size[1]
-        ):
+        capacity = self.current.size[0] * self.current.size[1]
+        self.game_ended = game_winner is not None or self.current.step >= capacity
+        return game_winner
+
+    def check_game_end(self) -> bool:
+        """Show the winner dialog immediately if the game has ended."""
+        game_winner = self._update_game_end()
+        if not self.game_ended:
             return False
-        self.game_ended = True
         self._refresh_controls()
         self.ui.show_winner_dialog(game_winner)
         return True
@@ -203,7 +207,10 @@ class App:
         self.thinking = None
         self.ui.log_message(f"AI moved in {elapsed.total_seconds():.3f}s", amend=True)
         piece = self.current.last_piece
-        self.ui.render_piece(piece)
         self.ui.log_message(f"AI put on {piece}")
-        if not self.check_game_end():
-            self._refresh_controls()
+        game_winner = self._update_game_end()
+        on_complete = None
+        if self.game_ended:
+            on_complete = partial(self.ui.show_winner_dialog, game_winner)
+        self.ui.animate_ai_move(piece, on_complete=on_complete)
+        self._refresh_controls()

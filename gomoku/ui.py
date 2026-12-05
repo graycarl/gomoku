@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from time import monotonic
 from typing import TYPE_CHECKING, Literal, final
 
 from .board import Board, Piece
@@ -14,6 +15,12 @@ if TYPE_CHECKING:
 type EngineChoice = Literal["model", "search"]
 
 ENGINE_LABELS: dict[EngineChoice, str] = {"model": "模型", "search": "搜索"}
+
+_PIECE_RADIUS = 0.45
+_AI_MOVE_MARKER = "ai-move-marker"
+_AI_MOVE_DURATION = 0.2
+_AI_MOVE_FRAME_MS = 15
+_AI_MOVE_START_SCALE = 0.75
 
 
 class UIEvent:
@@ -56,6 +63,7 @@ class GUI:
         self.interval = 0.0
         self.x_positions: list[tuple[float, int]] = []
         self.y_positions: list[tuple[float, int]] = []
+        self._cancel_animation: Callable[[bool], None] | None = None
 
         configure_tcl_environment()
         import tkinter as tk
@@ -68,6 +76,7 @@ class GUI:
         self.canvas = self.__init_canvas(self.frame, canvassize)
         self.__init_controllers(self.frame)
         self.logarea = self.__init_logarea(self.frame)
+        self.root.bind("<Destroy>", self.__on_destroy)
         self.__schedule_tick(15)
 
     def __init_canvas(self, frame: tk.Frame, canvassize: int) -> tk.Canvas:
@@ -153,8 +162,13 @@ class GUI:
         logarea.grid(column=1, row=1, padx=2, pady=4, sticky="nsew")
         return logarea
 
+    def __on_destroy(self, event: tk.Event) -> None:
+        if event.widget is self.root:
+            self._stop_ai_animation()
+
     def init_board(self, board: Board) -> None:
         assert board.size[0] == board.size[1]
+        self._stop_ai_animation()
         bsize = board.size[0]
         self.interval = (self.canvassize - self.padding * 2) / (bsize - 1)
         self.x_positions, self.y_positions = [], []
@@ -186,22 +200,80 @@ class GUI:
 
         for piece in board.pieces:
             self.render_piece(piece)
+        for piece in reversed(board.pieces):
+            if piece.color == "w":
+                self._mark_ai_move(piece)
+                break
 
-    def render_piece(self, piece: Piece) -> None:
-        fill = "pink" if piece.color == "w" else "#222"
-        size = self.interval * 0.9
+    def _circle_bounds(
+        self, piece: Piece, radius: float
+    ) -> tuple[float, float, float, float]:
         cx = self.padding + self.interval * piece.x
         cy = self.padding + self.interval * piece.y
-        half = size * 0.5
-        self.canvas.create_oval(
-            cx - half,
-            cy - half,
-            cx + half,
-            cy + half,
+        half = self.interval * radius
+        return cx - half, cy - half, cx + half, cy + half
+
+    def _draw_piece(self, piece: Piece, scale: float = 1.0) -> int:
+        return self.canvas.create_oval(
+            *self._circle_bounds(piece, _PIECE_RADIUS * scale),
             outline="gray",
             width=1,
-            fill=fill,
+            fill="pink" if piece.color == "w" else "#222",
         )
+
+    def render_piece(self, piece: Piece) -> None:
+        self._draw_piece(piece)
+
+    def _mark_ai_move(self, piece: Piece) -> None:
+        self.canvas.create_oval(
+            *self._circle_bounds(piece, 0.09),
+            outline="",
+            fill="#83263a",
+            tags=(_AI_MOVE_MARKER,),
+        )
+
+    def _stop_ai_animation(self, *, settle: bool = False) -> None:
+        if self._cancel_animation is not None:
+            self._cancel_animation(settle)
+            self._cancel_animation = None
+
+    def animate_ai_move(
+        self, piece: Piece, *, on_complete: Callable[[], None] | None = None
+    ) -> None:
+        self._stop_ai_animation(settle=True)
+        self.canvas.delete(_AI_MOVE_MARKER)
+        stone = self._draw_piece(piece, _AI_MOVE_START_SCALE)
+        self._mark_ai_move(piece)
+        start = monotonic()
+        timer: str
+
+        def complete() -> None:
+            self._cancel_animation = None
+            if on_complete is not None:
+                on_complete()
+
+        def frame() -> None:
+            nonlocal timer
+            progress = min(1.0, (monotonic() - start) / _AI_MOVE_DURATION)
+            eased = 1.0 - (1.0 - progress) ** 2
+            scale = _AI_MOVE_START_SCALE + (1.0 - _AI_MOVE_START_SCALE) * eased
+            bounds = self._circle_bounds(piece, _PIECE_RADIUS * scale)
+            self.canvas.coords(stone, *bounds)
+            if progress < 1.0:
+                timer = self.root.after(_AI_MOVE_FRAME_MS, frame)
+            elif on_complete is not None:
+                # Let Tk repaint the final frame before opening a modal dialog.
+                timer = self.root.after_idle(complete)
+            else:
+                complete()
+
+        def cancel(settle: bool) -> None:
+            self.root.after_cancel(timer)
+            if settle:
+                self.canvas.coords(stone, *self._circle_bounds(piece, _PIECE_RADIUS))
+
+        timer = self.root.after(_AI_MOVE_FRAME_MS, frame)
+        self._cancel_animation = cancel
 
     def log_message(self, message: str, *, amend: bool = False) -> None:
         if amend:

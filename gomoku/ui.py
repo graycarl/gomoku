@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 type EngineChoice = Literal["model", "search"]
 
 ENGINE_LABELS: dict[EngineChoice, str] = {"model": "模型", "search": "搜索"}
+SEARCH_DEPTHS = (1, 2, 3, 4, 5)
 
 _PIECE_RADIUS = 0.45
 _AI_MOVE_MARKER = "ai-move-marker"
@@ -50,6 +51,12 @@ class UndoMove(UIEvent):
 class SelectEngine(UIEvent):
     def __init__(self, engine: EngineChoice) -> None:
         self.engine = engine
+
+
+@final
+class SelectSearchDepth(UIEvent):
+    def __init__(self, depth: int) -> None:
+        self.depth = depth
 
 
 @final
@@ -128,16 +135,26 @@ class GUI:
         self.engine_selector.grid(column=1, row=1, sticky="ew")
         self.engine_selector.bind("<<ComboboxSelected>>", self.__engine_selected)
 
+        ttk.Label(controls, text="搜索层级").grid(column=0, row=2, sticky="w")
+        self.depth_selector = ttk.Combobox(
+            controls,
+            values=tuple(str(depth) for depth in SEARCH_DEPTHS),
+            state="disabled",
+            width=8,
+        )
+        self.depth_selector.grid(column=1, row=2, sticky="ew", pady=(4, 0))
+        self.depth_selector.bind("<<ComboboxSelected>>", self.__depth_selected)
+
         self.new_game_button = ttk.Button(
             controls, text="新一局", command=lambda: self.on_event(NewGame())
         )
         self.new_game_button.grid(
-            column=0, row=2, sticky="ew", padx=(0, 3), pady=(8, 0)
+            column=0, row=3, sticky="ew", padx=(0, 3), pady=(8, 0)
         )
         self.undo_button = ttk.Button(
             controls, text="悔棋", command=lambda: self.on_event(UndoMove())
         )
-        self.undo_button.grid(column=1, row=2, sticky="ew", padx=(3, 0), pady=(8, 0))
+        self.undo_button.grid(column=1, row=3, sticky="ew", padx=(3, 0), pady=(8, 0))
 
     def __engine_selected(self, _event: tk.Event) -> None:
         selected = self.engine_selector.get()
@@ -146,12 +163,27 @@ class GUI:
                 self.on_event(SelectEngine(engine))
                 break
 
+    def __depth_selected(self, _event: tk.Event) -> None:
+        index = self.depth_selector.current()
+        if 0 <= index < len(SEARCH_DEPTHS):
+            self.on_event(SelectSearchDepth(SEARCH_DEPTHS[index]))
+
     def update_controls(
-        self, status: str, engine: EngineChoice, *, busy: bool, can_undo: bool
+        self,
+        status: str,
+        engine: EngineChoice,
+        *,
+        search_depth: int,
+        busy: bool,
+        can_undo: bool,
     ) -> None:
         self.status_label.configure(text=status)
         self.engine_selector.set(ENGINE_LABELS[engine])
         self.engine_selector.configure(state="disabled" if busy else "readonly")
+        self.depth_selector.set(str(search_depth))
+        self.depth_selector.configure(
+            state="readonly" if engine == "search" and not busy else "disabled"
+        )
         self.new_game_button.configure(state="disabled" if busy else "normal")
         self.undo_button.configure(state="normal" if can_undo else "disabled")
 

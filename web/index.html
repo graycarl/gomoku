@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f1e8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+  <title>五子棋</title>
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">本地人机对弈</p>
+        <h1>五子棋</h1>
+      </div>
+      <span id="offline-status" class="offline" role="status">正在准备离线…</span>
+    </header>
+
+    <div class="layout">
+      <section class="board-panel" aria-label="对弈棋盘">
+        <svg id="board" viewBox="0 0 512 512" tabindex="0" role="group"
+             aria-label="十五路五子棋棋盘" aria-describedby="board-instructions" aria-disabled="true" data-size="15">
+          <defs>
+            <linearGradient id="wood" x2="80%" y2="100%">
+              <stop stop-color="#f2d29b"/>
+              <stop offset="1" stop-color="#dca96c"/>
+            </linearGradient>
+            <radialGradient id="black-stone" cx="32%" cy="25%" r="75%">
+              <stop stop-color="#52564f"/>
+              <stop offset="1" stop-color="#1c231f"/>
+            </radialGradient>
+            <radialGradient id="white-stone" cx="32%" cy="25%" r="75%">
+              <stop stop-color="#fffdf4"/>
+              <stop offset="1" stop-color="#dfd5c1"/>
+            </radialGradient>
+          </defs>
+          <rect width="512" height="512" rx="18" fill="url(#wood)"/>
+          <rect x="11" y="11" width="490" height="490" rx="10" class="board-frame"/>
+          <g aria-hidden="true">
+            <path id="board-grid" class="board-grid"/>
+            <g id="board-labels" class="board-labels"></g>
+            <g id="board-stars" class="board-stars"></g>
+            <g id="stones"></g>
+            <circle id="last-ai-move" r="3.1" hidden/>
+            <circle id="board-cursor" r="11.5"/>
+          </g>
+        </svg>
+        <p id="board-instructions" class="board-note">黑棋先行，五连或长连获胜。点按交叉点落子；键盘可用方向键移动，按回车或空格落子。</p>
+        <span id="board-position" class="visually-hidden" role="status"></span>
+      </section>
+
+      <aside class="sidebar" aria-label="对局控制与记录">
+        <section class="card controls" aria-labelledby="controls-title">
+          <h2 id="controls-title">对局</h2>
+          <div class="turn" role="status" aria-atomic="true">
+            <p id="status" data-phase="initializing">正在加载对局…</p>
+            <p id="status-detail" hidden></p>
+          </div>
+          <div class="settings">
+            <label for="engine">AI 引擎</label>
+            <select id="engine" disabled>
+              <option value="model">模型</option>
+              <option value="search">搜索</option>
+            </select>
+            <label for="depth">搜索层级</label>
+            <select id="depth" disabled>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5" selected>5</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="new-game" type="button" class="primary" disabled>新一局</button>
+            <button id="undo" type="button" disabled>悔棋</button>
+          </div>
+          <div id="error-panel" class="error-panel" hidden>
+            <p id="error-message" role="alert"></p>
+            <div class="recovery-actions">
+              <button id="retry" type="button" hidden>重试</button>
+              <button id="discard" type="button" hidden>撤回这一步</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card log" aria-labelledby="log-title">
+          <h2 id="log-title">对局记录</h2>
+          <div id="game-log" tabindex="0" role="region" aria-labelledby="log-title">
+            <ol id="log-entries"></ol>
+          </div>
+        </section>
+        <details class="install">
+          <summary>在 iPad 上安装</summary>
+          <p>在 Safari 中打开本页，从「分享」菜单选择「添加到主屏幕」；若显示「作为网络 App 打开」，请打开该开关。从主屏幕联网打开一次，看到「可离线」后即可断网对弈。</p>
+        </details>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-message">
+    <form method="dialog">
+      <h2 id="reset-title">新一局</h2>
+      <p id="reset-message">当前对局尚未结束。要放弃当前棋局并开始新一局吗？</p>
+      <div class="dialog-actions">
+        <button id="cancel-reset" value="cancel" autofocus>继续对弈</button>
+        <button id="confirm-reset" value="confirm" class="primary">开始新一局</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="result-dialog" aria-labelledby="result-title" aria-describedby="result-message">
+    <form method="dialog">
+      <h2 id="result-title">对局结束</h2>
+      <p id="result-message"></p>
+      <div class="dialog-actions">
+        <button id="close-result" class="primary" autofocus>确定</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="engine-error-dialog" aria-labelledby="engine-error-title" aria-describedby="engine-error-message">
+    <form method="dialog">
+      <h2 id="engine-error-title">无法切换 AI 引擎</h2>
+      <p id="engine-error-message"></p>
+      <div class="dialog-actions">
+        <button class="primary" autofocus>确定</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

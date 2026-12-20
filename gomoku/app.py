@@ -15,7 +15,7 @@ from . import ui
 from .board import Board, Color
 from .model import SIZE, ModelEngine, PolicyModel
 from .score import winner
-from .search import MMSearch
+from .search import DEFAULT_SEARCH_DEPTH, MMSearch
 
 PROFILE_DIR = pathlib.Path("/tmp/gomoku")
 
@@ -23,7 +23,11 @@ type EngineKind = Literal["auto"] | ui.EngineChoice
 
 
 def build_engine(
-    size: int, kind: EngineKind = "auto", model_path: pathlib.Path | None = None
+    size: int,
+    kind: EngineKind = "auto",
+    model_path: pathlib.Path | None = None,
+    *,
+    search_depth: int = DEFAULT_SEARCH_DEPTH,
 ) -> ModelEngine | MMSearch:
     if model_path is not None and kind == "search":
         raise ValueError("A model path cannot be used with the search engine.")
@@ -31,7 +35,7 @@ def build_engine(
         return ModelEngine(PolicyModel.load(model_path))
     if kind == "model" or model_path is not None:
         raise ValueError(f"The model is only available for {SIZE}x{SIZE} boards.")
-    return MMSearch("w")
+    return MMSearch("w", max_depth=search_depth)
 
 
 @final
@@ -48,6 +52,7 @@ class App:
     ) -> None:
         self.profile = profile
         self.model_path = model_path
+        self.search_depth = DEFAULT_SEARCH_DEPTH
         self.engine = build_engine(SIZE, engine, model_path)
         self.ui = ui.GUI(canvassize, self.on_event)
         self.thinking: futures.Future[tuple[Board, datetime.timedelta]] | None = None
@@ -75,6 +80,7 @@ class App:
         self.ui.update_controls(
             status,
             self._engine_choice,
+            search_depth=self.search_depth,
             busy=busy,
             can_undo=not busy and bool(self.current.pieces),
         )
@@ -104,13 +110,22 @@ class App:
             return
         try:
             self.engine = build_engine(
-                SIZE, choice, self.model_path if choice == "model" else None
+                SIZE,
+                choice,
+                self.model_path if choice == "model" else None,
+                search_depth=self.search_depth,
             )
         except (OSError, ValueError) as exc:
             self._refresh_controls()
             self.ui.show_engine_error(str(exc))
             return
         self.ui.log_message(f"AI 引擎已切换为{ui.ENGINE_LABELS[choice]}。")
+        self._refresh_controls()
+
+    def _select_search_depth(self, depth: int) -> None:
+        if not isinstance(self.engine, MMSearch) or depth not in ui.SEARCH_DEPTHS:
+            return
+        self.search_depth = self.engine.max_depth = depth
         self._refresh_controls()
 
     @contextlib.contextmanager
@@ -176,6 +191,8 @@ class App:
             self._undo_move()
         elif isinstance(event, ui.SelectEngine):
             self._select_engine(event.engine)
+        elif isinstance(event, ui.SelectSearchDepth):
+            self._select_search_depth(event.depth)
 
     def _on_board_click(self, event: ui.BoardClick) -> None:
         if self.game_ended:

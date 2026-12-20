@@ -61,7 +61,7 @@ def test_player_opens_and_ai_answers(
         assert app.current == EMPTY_BOARD
         assert app.thinking is None
         gui.update_controls.assert_called_with(
-            "轮到你（黑棋）", choice, busy=False, can_undo=False
+            "轮到你（黑棋）", choice, search_depth=5, busy=False, can_undo=False
         )
         gui.init_board.assert_called_once_with(app.current)
         gui.render_piece.assert_not_called()
@@ -87,7 +87,7 @@ def test_player_opens_and_ai_answers(
         gui.render_piece.assert_called_once_with(opening)
         gui.animate_ai_move.assert_called_once_with(reply, on_complete=None)
         gui.update_controls.assert_called_with(
-            "轮到你（黑棋）", choice, busy=False, can_undo=True
+            "轮到你（黑棋）", choice, search_depth=5, busy=False, can_undo=True
         )
 
 
@@ -117,7 +117,7 @@ def test_new_game_confirmation(app: App, gui: Mock) -> None:
     assert not app.game_ended
     gui.init_board.assert_called_with(EMPTY_BOARD)
     gui.update_controls.assert_called_with(
-        "轮到你（黑棋）", "model", busy=False, can_undo=False
+        "轮到你（黑棋）", "model", search_depth=5, busy=False, can_undo=False
     )
 
 
@@ -138,7 +138,7 @@ def test_undo_restores_previous_player_turn(app: App, gui: Mock) -> None:
     assert app.current == EMPTY_BOARD
     gui.init_board.assert_called_with(EMPTY_BOARD)
     gui.update_controls.assert_called_with(
-        "轮到你（黑棋）", "model", busy=False, can_undo=False
+        "轮到你（黑棋）", "model", search_depth=5, busy=False, can_undo=False
     )
 
 
@@ -152,7 +152,7 @@ def test_undo_reopens_terminal_board(
     def check_dialog(winner: Color) -> None:
         assert winner == color
         gui.update_controls.assert_called_with(
-            "对局结束", "model", busy=False, can_undo=True
+            "对局结束", "model", search_depth=5, busy=False, can_undo=True
         )
 
     gui.show_winner_dialog.side_effect = check_dialog
@@ -174,13 +174,15 @@ def test_undo_reopens_terminal_board(
 def test_controls_stay_locked_until_ui_applies_ai_move(
     app: App, gui: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    app.on_event(ui.SelectEngine("search"))
     pending: Future[tuple[Board, timedelta]] = Future()
     monkeypatch.setattr(app.thinking_executor, "submit", Mock(return_value=pending))
     app.on_event(ui.BoardClick(0, 0))
     opening = app.current
     engine = app.engine
+    assert isinstance(engine, MMSearch)
     gui.update_controls.assert_called_with(
-        "AI 思考中…", "model", busy=True, can_undo=False
+        "AI 思考中…", "search", search_depth=5, busy=True, can_undo=False
     )
 
     for finished in (False, True):
@@ -188,21 +190,23 @@ def test_controls_stay_locked_until_ui_applies_ai_move(
             pending.set_result((opening.add(1, 0), timedelta()))
         app.on_event(ui.NewGame())
         app.on_event(ui.UndoMove())
-        app.on_event(ui.SelectEngine("search"))
+        app.on_event(ui.SelectEngine("model"))
+        app.on_event(ui.SelectSearchDepth(2))
         app.on_event(ui.BoardClick(0, 1))
         assert app.current == opening
         assert app.engine is engine
+        assert engine.max_depth == 5
         gui.confirm_new_game.assert_not_called()
         gui.init_board.assert_called_once_with(EMPTY_BOARD)
         gui.update_controls.assert_called_with(
-            "AI 思考中…", "model", busy=True, can_undo=False
+            "AI 思考中…", "search", search_depth=5, busy=True, can_undo=False
         )
 
     app.on_event(ui.Tick())
     reply = opening.add(1, 0)
     assert app.current == reply
     gui.update_controls.assert_called_with(
-        "轮到你（黑棋）", "model", busy=False, can_undo=True
+        "轮到你（黑棋）", "search", search_depth=5, busy=False, can_undo=True
     )
 
     # The player can move without waiting for the AI animation to complete.
@@ -227,7 +231,7 @@ def test_ai_win_locks_board_before_animation_announces_winner(
     assert gui.animate_ai_move.call_args.args == (terminal.last_piece,)
     gui.show_winner_dialog.assert_not_called()
     gui.update_controls.assert_called_with(
-        "对局结束", "model", busy=False, can_undo=True
+        "对局结束", "model", search_depth=5, busy=False, can_undo=True
     )
     app.on_event(ui.BoardClick(14, 14))
     assert app.current == terminal
@@ -250,17 +254,19 @@ def test_player_win_is_announced_immediately(app: App, gui: Mock) -> None:
     gui.show_winner_dialog.assert_called_once_with("b")
 
 
-def test_switch_engine_preserves_board_and_uses_choice_on_next_turn(
+def test_search_settings_preserve_board_and_apply_on_next_turn(
     app: App, gui: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     play_turn(app, 0, 0)
     board = app.current
     app.on_event(ui.SelectEngine("search"))
+    app.on_event(ui.SelectSearchDepth(2))
     assert app.current == board
     assert isinstance(app.engine, MMSearch)
+    assert app.engine.max_depth == 2
     gui.init_board.assert_called_once_with(EMPTY_BOARD)
     gui.update_controls.assert_called_with(
-        "轮到你（黑棋）", "search", busy=False, can_undo=True
+        "轮到你（黑棋）", "search", search_depth=2, busy=False, can_undo=True
     )
 
     choose_move = Mock(wraps=app.choose_move)
@@ -268,6 +274,22 @@ def test_switch_engine_preserves_board_and_uses_choice_on_next_turn(
     x = next(x for x in (13, 14) if all(p.pos != (x, 14) for p in board.pieces))
     play_turn(app, x, 14)
     choose_move.assert_called_once_with(board.add(x, 14), app.engine)
+
+
+def test_search_depth_survives_engine_switch_and_restart(app: App, gui: Mock) -> None:
+    app.on_event(ui.SelectEngine("search"))
+    app.on_event(ui.SelectSearchDepth(2))
+    app.on_event(ui.SelectEngine("model"))
+    app.on_event(ui.SelectSearchDepth(3))  # The model cannot change search settings.
+    app.on_event(ui.SelectEngine("search"))
+    app.on_event(ui.SelectSearchDepth(0))  # Outside the range offered by the panel.
+    app.on_event(ui.NewGame())
+
+    assert isinstance(app.engine, MMSearch)
+    assert app.engine.max_depth == 2
+    gui.update_controls.assert_called_with(
+        "轮到你（黑棋）", "search", search_depth=2, busy=False, can_undo=False
+    )
 
 
 def test_switch_back_to_custom_model(
@@ -284,7 +306,7 @@ def test_switch_back_to_custom_model(
         assert isinstance(app.engine, ModelEngine)
         assert load.call_args_list == [call(weights), call(weights)]
         gui.update_controls.assert_called_with(
-            "轮到你（黑棋）", "model", busy=False, can_undo=False
+            "轮到你（黑棋）", "model", search_depth=5, busy=False, can_undo=False
         )
 
 
@@ -303,6 +325,6 @@ def test_switch_failure_restores_previous_selection(
     assert app.current == board
     assert app.engine is engine
     gui.update_controls.assert_called_with(
-        "轮到你（黑棋）", "search", busy=False, can_undo=True
+        "轮到你（黑棋）", "search", search_depth=5, busy=False, can_undo=True
     )
     gui.show_engine_error.assert_called_once_with("bad weights")

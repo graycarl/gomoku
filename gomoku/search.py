@@ -9,6 +9,8 @@ from typing import final
 
 from .board import Board, Color, Position
 
+DEFAULT_SEARCH_DEPTH = 5
+
 _MATE = 1_000_000
 _INFINITY = 2 * _MATE
 _MAX_EXTENSION = 7
@@ -188,7 +190,7 @@ class _Search:
 class MMSearch:
     """Choose a move with bounded-width negamax and alpha-beta pruning."""
 
-    def __init__(self, color: Color, max_depth: int = 5) -> None:
+    def __init__(self, color: Color, max_depth: int = DEFAULT_SEARCH_DEPTH) -> None:
         if max_depth < 1:
             raise ValueError("Search depth must be positive.")
         self.color = color

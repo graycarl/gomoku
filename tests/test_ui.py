@@ -1,4 +1,5 @@
 import sys
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +16,7 @@ def window(monkeypatch: pytest.MonkeyPatch) -> tuple[ui.GUI, Mock, Mock, Mock]:
     canvas = Mock()
     canvas.create_oval.side_effect = iter(range(100))
     tk = Mock(Tk=lambda: root, Canvas=Mock(return_value=canvas))
+    tk.ttk.Combobox.side_effect = [Mock(), Mock()]
     monkeypatch.setitem(sys.modules, "tkinter", tk)
     monkeypatch.setattr(ui, "configure_tcl_environment", Mock())
     clock = Mock(return_value=0.0)
@@ -23,6 +25,42 @@ def window(monkeypatch: pytest.MonkeyPatch) -> tuple[ui.GUI, Mock, Mock, Mock]:
     gui.init_board(Board((15, 15)))
     root.after.reset_mock()
     return gui, root, canvas, clock
+
+
+@pytest.mark.parametrize(
+    ("engine", "busy", "state"),
+    [
+        ("search", False, "readonly"),
+        ("search", True, "disabled"),
+        ("model", False, "disabled"),
+    ],
+)
+def test_search_depth_control_state(
+    window: tuple[ui.GUI, Mock, Mock, Mock],
+    engine: ui.EngineChoice,
+    busy: bool,
+    state: str,
+) -> None:
+    gui, _, _, _ = window
+    selector = cast("Mock", gui.depth_selector)
+    gui.update_controls("", engine, search_depth=3, busy=busy, can_undo=False)
+    selector.set.assert_called_once_with("3")
+    selector.configure.assert_called_once_with(state=state)
+
+
+def test_search_depth_selection_emits_event(
+    window: tuple[ui.GUI, Mock, Mock, Mock],
+) -> None:
+    gui, _, _, _ = window
+    selector = cast("Mock", gui.depth_selector)
+    event_name, on_selected = selector.bind.call_args.args
+    assert event_name == "<<ComboboxSelected>>"
+
+    selector.current.return_value = 1
+    on_selected(Mock())
+    event = cast("Mock", gui.on_event).call_args.args[0]
+    assert isinstance(event, ui.SelectSearchDepth)
+    assert event.depth == 2
 
 
 def test_move_grows_and_keeps_its_marker_after_completion(

@@ -1,0 +1,64 @@
+name: Gomoku Web
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gomoku-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build static site
+        run: uv run --locked --no-dev python web/build.py
+      - name: Check Python
+        if: github.event_name == 'pull_request'
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked mypy
+          uv run --locked pytest
+      - uses: actions/setup-node@v6
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/tests/package-lock.json
+      - name: Check Chromium and WebKit
+        if: github.event_name == 'pull_request'
+        working-directory: web/tests
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium webkit
+          npm test
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/web/gomoku
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy site
+        id: deployment
+        uses: actions/deploy-pages@v4

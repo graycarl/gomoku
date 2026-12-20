@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from typing import final
 
@@ -124,11 +125,21 @@ class _Search:
     def __init__(self, geometry: _Geometry) -> None:
         self.geometry = geometry
         self.nodes = 0
+        self.progress: Callable[[int], None] | None = None
+        self.progress_at = 0.0
+        self.reported_nodes = 0
 
     def negamax(
         self, own: int, peer: int, depth: int, alpha: int, beta: int, ply: int
     ) -> tuple[int, int]:
         self.nodes += 1
+        # Sample the clock periodically rather than adding a clock call to every node.
+        if self.progress is not None and self.nodes % 32 == 0:
+            now = time.perf_counter()
+            if now - self.progress_at >= 0.1:
+                self.progress(self.nodes)
+                self.progress_at = now
+                self.reported_nodes = self.nodes
         geometry = self.geometry
         occupied = own | peer
         empty = geometry.mask ^ occupied
@@ -209,8 +220,17 @@ class MMSearch:
         print(f"Searched {self.iter_times} nodes, using {elapsed}")
         return best, elapsed
 
-    def best_next(self, board: Board, depth: int = 1) -> tuple[int, Board]:
-        """Return the score from this engine's perspective and the next board."""
+    def best_next(
+        self,
+        board: Board,
+        depth: int = 1,
+        *,
+        progress: Callable[[int], None] | None = None,
+    ) -> tuple[int, Board]:
+        """Return the score and next board, optionally reporting cumulative nodes.
+
+        Reports are throttled during the search, with a final count on completion.
+        """
         remaining = self.max_depth - depth + 1
         if remaining < 1 or depth < 1:
             raise ValueError("Starting depth is outside the search range.")
@@ -234,5 +254,13 @@ class MMSearch:
             width, height = board.size
             return 0, board.add(width // 2, height // 2)
 
-        score, bit = search.negamax(own, peer, remaining, -_INFINITY, _INFINITY, 0)
+        if progress is not None:
+            search.progress = progress
+            search.progress_at = time.perf_counter()
+        try:
+            score, bit = search.negamax(own, peer, remaining, -_INFINITY, _INFINITY, 0)
+        finally:
+            search.progress = None
+        if progress is not None and search.reported_nodes != search.nodes:
+            progress(search.nodes)
         return perspective * score, board.add(*geometry.position(bit)) if bit else board

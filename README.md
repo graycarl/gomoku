@@ -2,6 +2,27 @@
 
 用 Python + Tkinter 实现的 15×15 自由五子棋（五连或长连获胜，无禁手）。AI 默认使用随包附带的自对弈模型：一次前向计算，屏蔽已占据的格子，再按策略分数选点，不运行棋树搜索。也可切换到位棋盘 Negamax 搜索引擎。
 
+## Web 版与 iPad 安装
+
+[打开五子棋 Web App](https://graycarl.github.io/gomoku/)。Web 版保留桌面版的两种 AI、1–5 层搜索、悔棋、新局确认和对局反馈；棋局、模型推理和搜索都在设备上运行，不需要账号。
+
+1. 用 iPad Safari 打开链接，点「分享」→「添加到主屏幕」。如果出现「作为网络 App 打开」，请开启后再添加。
+2. 联网从主屏幕图标启动，等页面显示「可离线」。首次需要下载约 15 MiB 的游戏、Python/WASM 运行时、NumPy 和权重。
+3. 之后可断网从主屏幕启动，使用任一 AI。关闭后会在本机恢复棋局、引擎和搜索层级；若关闭时 AI 尚未落子，重开会补算。清除站点数据后需重新联网，已清除的棋局无法恢复。
+
+### Web 本地开发
+
+```bash
+uv run --locked python web/build.py
+uv run --locked python web/serve.py
+```
+
+打开 `http://127.0.0.1:8000/gomoku/`。构建产物为 `dist/web/gomoku/`，首次构建会下载锁定版本的运行时；之后可用 `uv run --locked python web/build.py --offline` 复用本机构建缓存。应用不需要 Node.js；[浏览器集成测试](web/tests/README.md)用 Playwright 跑 Chromium 和 WebKit，PR 会自动执行。
+
+首次设置部署时，在仓库的 **Settings → Pages → Build and deployment** 中将 **Source** 设为 **GitHub Actions**。之后合并到 `main` 就会触发部署；也可以在 `main` 手动运行 **Gomoku Web** 工作流。
+
+**iPad 真机验收**：看到「可离线」后开启飞行模式，完全退出再从主屏幕启动；用模型和 5 层搜索各试落子，检查能正常完成一局、横竖屏可触控、悔棋可用，退出重开仍能续局。浏览器测试不替代 iPadOS 主屏幕安装或真机性能验证。
+
 ## 环境要求
 
 - [uv](https://docs.astral.sh/uv/)：首次 `uv sync` 时会自动下载并使用 Python 3.13（见 `.python-version`）
